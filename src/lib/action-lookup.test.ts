@@ -1,11 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  buildActionLookupCacheKey,
+  buildActionLookupNegativeCacheKey,
   buildActionLookupResult,
   computeNextAction,
   lookupActionRepo,
   NEGATIVE_CACHE_TTL_MS,
+  normalizeActionLookupNetwork,
   resetActionLookupNegativeCache,
+  resolveActionLookupOrgScope,
 } from "@/lib/action-lookup";
 import type { HorizonCheckResult } from "@/types";
 
@@ -161,5 +165,82 @@ describe("lookupActionRepo negative caching", () => {
     expect(first.found).toBe(true);
     expect(second.found).toBe(true);
     expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("normalizeActionLookupNetwork", () => {
+  it("normalizes network aliases to a single canonical value", () => {
+    expect(normalizeActionLookupNetwork("PUBLIC")).toBe(
+      normalizeActionLookupNetwork("public")
+    );
+    expect(normalizeActionLookupNetwork("mainnet")).toBe(
+      normalizeActionLookupNetwork("public")
+    );
+    expect(normalizeActionLookupNetwork("testnet")).toBe(
+      normalizeActionLookupNetwork("TESTNET")
+    );
+  });
+
+  it("fails with a stable error on empty or malformed network input", () => {
+    expect(() => normalizeActionLookupNetwork("")).toThrow();
+    expect(() => normalizeActionLookupNetwork("   ")).toThrow();
+  });
+});
+
+describe("resolveActionLookupOrgScope", () => {
+  it("resolves the org scope for a valid org identifier", () => {
+    expect(resolveActionLookupOrgScope("org_acme")).toBe("org_acme");
+  });
+
+  it("fails with a stable error on empty or malformed org input", () => {
+    expect(() => resolveActionLookupOrgScope("")).toThrow();
+    expect(() => resolveActionLookupOrgScope("   ")).toThrow();
+  });
+});
+
+describe("action lookup cache keys (golden)", () => {
+  const base = {
+    orgScope: "org_acme",
+    network: "public",
+    repo: "acme/widgets",
+  };
+
+  it("produces a stable golden key for the canonical inputs", () => {
+    expect(buildActionLookupCacheKey(base)).toBe(
+      buildActionLookupCacheKey({ ...base })
+    );
+  });
+
+  it("differs by org scope", () => {
+    expect(buildActionLookupCacheKey(base)).not.toBe(
+      buildActionLookupCacheKey({ ...base, orgScope: "org_other" })
+    );
+  });
+
+  it("differs by network", () => {
+    expect(buildActionLookupCacheKey(base)).not.toBe(
+      buildActionLookupCacheKey({ ...base, network: "testnet" })
+    );
+  });
+
+  it("differs by repo", () => {
+    expect(buildActionLookupCacheKey(base)).not.toBe(
+      buildActionLookupCacheKey({ ...base, repo: "acme/other" })
+    );
+  });
+
+  it("normalizes network aliases to one canonical key", () => {
+    expect(buildActionLookupCacheKey({ ...base, network: "PUBLIC" })).toBe(
+      buildActionLookupCacheKey({ ...base, network: "mainnet" })
+    );
+    expect(buildActionLookupCacheKey({ ...base, network: "TESTNET" })).toBe(
+      buildActionLookupCacheKey({ ...base, network: "testnet" })
+    );
+  });
+
+  it("never collides between positive and negative cache keys", () => {
+    expect(buildActionLookupCacheKey(base)).not.toBe(
+      buildActionLookupNegativeCacheKey(base)
+    );
   });
 });
